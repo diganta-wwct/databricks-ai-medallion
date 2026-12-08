@@ -1,0 +1,37 @@
+# Local execution of the AI-assisted medallion pipeline.
+#
+#   cp .env.example .env          # add OPENAI_API_KEY (optional — without it
+#                                 # both agents run in deterministic fallback)
+#   docker compose build
+#   docker compose run --rm pipeline          # full pipeline (local env)
+#   docker compose run --rm tests             # pytest suite
+#
+# Outputs (Delta tables + audit tables + artifacts) are volume-mounted back
+# into ./data, ./artifacts and ./logs so they survive container teardown.
+
+services:
+  pipeline:
+    build:
+      context: .
+      dockerfile: Dockerfile.py   # standard Dockerfile (see header comment)
+    image: hyperloop/medallion:local
+    env_file:
+      - .env                       # OPENAI_API_KEY only — never committed
+    environment:
+      MEDALLION_ENV: local
+    volumes:
+      - ./data:/opt/medallion/data
+      - ./artifacts:/opt/medallion/artifacts
+      - ./logs:/opt/medallion/logs
+
+  tests:
+    build:
+      context: .
+      dockerfile: Dockerfile.py
+    image: hyperloop/medallion:local
+    entrypoint: ["pytest"]
+    command: ["-q"]
+    environment:
+      PYTEST_ADDOPTS: ""
+    volumes:
+      - ./artifacts:/opt/medallion/artifacts

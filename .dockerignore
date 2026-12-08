@@ -1,0 +1,12 @@
+.git
+.gitignore
+.env
+.venv
+.ipynb_checkpoints
+__pycache__
+*.pyc
+logs
+artifacts
+data/processed
+Makefile.py
+README.md

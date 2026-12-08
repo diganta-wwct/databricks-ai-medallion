@@ -1,0 +1,156 @@
+# ===========================================================================
+# Default configuration — single source of truth for the pipeline.
+#
+# Overlay mechanism: config/envs/<MEDALLION_ENV>.yaml is deep-merged on top of
+# this file (MEDALLION_ENV comes from the environment, default "local").
+# Secrets NEVER live here — only in environment variables (.env).
+# ===========================================================================
+
+app:
+  name: hyperloop-ticket-medallion
+  timezone: UTC
+
+# All paths are relative to the repository root unless absolute, or are
+# fully-qualified Unity Catalog table names (catalog.schema.table) in the
+# Databricks environment overlays — the sink helper detects which is which.
+paths:
+  raw_csv: data/raw_tickets.csv
+  bronze: data/processed/bronze/tickets_bronze
+  silver: data/processed/silver/tickets_silver
+  quarantine: data/processed/silver/tickets_quarantine
+  classification: data/processed/silver/ticket_classification
+  profile_table: data/processed/silver/bronze_column_profile
+  gold_sla: data/processed/gold/gold_ticket_sla_performance
+  gold_building: data/processed/gold/gold_building_operations
+  gold_vendor: data/processed/gold/gold_vendor_performance
+  pipeline_audit: data/processed/audit/pipeline_audit
+  agent_audit: data/processed/audit/agent_audit
+  artifacts: artifacts
+  agent_cache: artifacts/semantic_cache.sqlite
+
+bronze:
+  csv_options:
+    header: true
+    mode: PERMISSIVE      # malformed rows survive as partial rows, never dropped
+    multiLine: true       # quoted descriptions contain embedded newlines/commas
+    encoding: UTF-8
+  # Deduplication/merge key is the full-row SHA-256 (row_hash), NEVER
+  # ticket_id alone: distinct tickets legitimately share placeholder ids
+  # (N/A, NULL) and must both survive Bronze.
+  merge_key: row_hash
+
+silver:
+  # Timestamp formats observed during Phase-1 profiling of the real file:
+  #   2024-07-25T18:27:44     ISO with 'T'
+  #   2024-07-25 18:27:44     ISO with space
+  #   02/14/2025 08:16 AM     US month-first, 12-hour clock (month-first
+  #                           verified: first component never exceeds 12,
+  #                           second does in 1450 rows)
+  #   02/03/2025              US date-only, month-first
+  #   07-25-2024 18:27:44     month-first dashes with seconds
+  #   28-Feb-2024 17:03       day + month name
+  #   2024-07-25              ISO date-only
+  #   1726547768              epoch seconds (observed range 2023-12 .. 2025-06)
+  timestamp_formats:
+    - "yyyy-MM-dd'T'HH:mm:ss"
+    - "yyyy-MM-dd HH:mm:ss"
+    - "MM/dd/yyyy hh:mm a"
+    - "MM/dd/yyyy"
+    - "MM-dd-yyyy HH:mm:ss"
+    - "dd-MMM-yyyy HH:mm"
+    - "yyyy-MM-dd"
+  epoch_pattern: "^\\d{10}$"
+  # Case-insensitive tokens treated as null wherever a value is expected.
+  null_tokens: ["", "null", "none", "n/a", "na", "unknown", "???"]
+  priority:
+    canonical: [critical, high, medium, low]
+    aliases:
+      hi: high
+      high: high
+      crit: critical
+      critical: critical
+      urgent!!!: critical
+      asap: critical
+      med: medium
+      medium: medium
+      normal: medium
+      lo: low
+      low: low
+  status:
+    canonical: [open, in progress, escalated, pending vendor, resolved, closed]
+    open_like: [open, in progress, escalated, pending vendor]
+    closed_like: [resolved, closed]
+  sla:
+    # Sentinel / implausible values excluded from SLA math and flagged:
+    #   -1 and 0 are not usable SLAs; 999 appears in 557 rows and is treated as
+    #   a data-entry sentinel, not a real 41-day SLA.
+    sentinel_values: [-1, 0, 999]
+    max_plausible_hours: 336   # > 2 weeks is a data error → flag, keep row
+  cost:
+    # Characters stripped before numeric cast: currency symbols + thousands
+    # separators + stray spaces.  Nothing is EVER assumed to be zero.
+    strip_pattern: "[$€£, ]"
+  # On duplicate business keys: keep the most recently ingested record as
+  # primary; earlier copies stay in Silver flagged is_duplicate_business_key
+  # and are excluded from Gold (never deleted).
+  duplicate_strategy: keep_latest
+
+gold:
+  open_backlog_statuses: [open, in progress, escalated, pending vendor]
+  hotspot:
+    # No hardcoded absolute thresholds: a building is an operational hotspot
+    # if its ticket volume is in the top quantile of buildings.
+    method: quantile
+    volume_quantile: 0.80
+
+agents:
+  # llm.enabled is resolved at runtime: true iff OPENAI_API_KEY is set.
+  # With no key the pipeline runs fully deterministic fallback mode and every
+  # output/audit row is labelled is_fallback=true — never presented as AI.
+  llm:
+    model: gpt-4o-mini
+    temperature: 0.0
+    max_output_tokens: 4096
+    timeout_seconds: 60
+    max_retries: 4
+    backoff_base_seconds: 1.5
+    requests_per_minute: 100
+    # USD per 1M tokens — keep in sync with the provider price list.
+    price_per_1m_input_tokens: 0.15
+    price_per_1m_output_tokens: 0.60
+  data_quality:
+    max_profile_columns: 100
+    high_null_rate_threshold: 0.30
+    high_cardinality_threshold: 100
+  semantic:
+    batch_size: 50
+    min_confidence: 0.60            # below → keep result but flag low_confidence
+    entity_confidence_floor: 0.75   # building/room nulled unless confidence ≥ this
+    max_description_chars: 2000
+  approval:
+    # auto  = recommendations validated against the allowlist are applied
+    # manual = recommendations are written to artifacts/ and the pipeline
+    #          halts until rerun with --approve-pending
+    policy: auto
+    # Transformation tokens an agent recommendation may reference.  Keep in
+    # sync with src/quality/rules.py (the authoritative registry — the agent
+    # validates against the union of both).
+    allowlist:
+      - trim_whitespace
+      - map_null_tokens
+      - parse_timestamp_multi_format
+      - parse_epoch_seconds
+      - map_priority_canonical
+      - map_status_canonical
+      - map_category_canonical
+      - parse_cost_decimal
+      - flag_negative_cost
+      - flag_invalid_cost
+      - sla_sentinel_values
+      - flag_invalid_date_sequence
+      - flag_missing_mandatory
+      - dedupe_business_key_flag
+      - quarantine_on_critical
+
+audit:
+  enabled: true

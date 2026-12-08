@@ -1,0 +1,20 @@
+# ---------------------------------------------------------------------------
+# Version pinning rationale (see Dockerfile comments too):
+#   Delta Lake 3.2.x pairs with Spark 3.5.x per the official compatibility
+#   matrix. Do NOT mix Spark / Delta majors arbitrarily.
+#   https://docs.delta.io/latest/releases.html
+# ---------------------------------------------------------------------------
+
+# Distributed engine
+pyspark==3.5.1
+delta-spark==3.2.0
+
+# LLM agents (openai>=1.x uses the Chat Completions / Responses SDK surface)
+openai>=1.40,<2
+pydantic>=2.7,<3
+
+# Config / utilities
+PyYAML>=6.0,<7
+
+# Testing
+pytest>=8.0,<9

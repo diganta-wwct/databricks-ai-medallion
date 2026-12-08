@@ -1,0 +1,15 @@
+# ===========================================================================
+# LOCAL / DOCKER environment overlay (MEDALLION_ENV=local — the default).
+# Base config paths are already local, so this overlay only pins the raw
+# source location used by the local run.
+# ===========================================================================
+
+# Local Docker run reads the CSV from the repo's data/ folder.
+paths:
+  raw_csv: data/raw_tickets.csv
+
+# Local Spark tweaks (ANSI off is required so that cast() / to_timestamp()
+# return NULL on malformed input instead of throwing — Databricks Runtime
+# instead provides try_to_timestamp / try_cast; see src/common/spark_utils.py).
+spark:
+  ansi_enabled: false

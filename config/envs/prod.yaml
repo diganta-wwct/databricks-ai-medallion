@@ -1,0 +1,36 @@
+# ===========================================================================
+# DATABRICKS PROD environment overlay (MEDALLION_ENV=prod)
+#
+# Same medallion layout as dev (hyrloop_raw / hyrloop_silver / hyrloop_gold
+# schemas). In a real multi-environment deployment prod would point at a
+# SEPARATE catalog so production tables are isolated from development;
+# this workspace has a single prepared catalog. Lakeflow Jobs run the
+# identical orchestrator with this overlay.
+# ===========================================================================
+
+databricks:
+  mode: true
+  catalog: hyrloop_prod
+  schema: hyrloop_silver
+  raw_source: /Volumes/hyrloop_prod/hyrloop_raw/hyperloop_raw/Raw Ticket_DE.csv
+
+paths:
+  bronze: hyrloop_prod.hyrloop_raw.tickets_bronze
+  silver: hyrloop_prod.hyrloop_silver.tickets_silver
+  quarantine: hyrloop_prod.hyrloop_silver.tickets_quarantine
+  classification: hyrloop_prod.hyrloop_silver.ticket_classification
+  profile_table: hyrloop_prod.hyrloop_silver.bronze_column_profile
+  gold_sla: hyrloop_prod.hyrloop_gold.gold_ticket_sla_performance
+  gold_building: hyrloop_prod.hyrloop_gold.gold_building_operations
+  gold_vendor: hyrloop_prod.hyrloop_gold.gold_vendor_performance
+  pipeline_audit: hyrloop_prod.hyrloop_silver.pipeline_audit
+  agent_audit: hyrloop_prod.hyrloop_silver.agent_audit
+  artifacts: /tmp/medallion_artifacts
+  agent_cache: /tmp/medallion_artifacts/semantic_cache.sqlite
+
+# Production LLM posture: fewer, larger batches and a stricter approval gate.
+agents:
+  semantic:
+    batch_size: 100
+  approval:
+    policy: manual

@@ -1,0 +1,45 @@
+%% Mermaid source for the architecture diagram (README renders this).
+flowchart LR
+    subgraph RAW["Raw zone — immutable, never modified"]
+        CSV[("raw_tickets.csv<br/>UC Volume or local data/ folder")]
+    end
+
+    subgraph BRONZE["Bronze — immutable raw copy (Delta)"]
+        B[("tickets_bronze<br/>all-string columns<br/>row_hash · source_file · ingested_at<br/>ingestion_batch_id")]
+    end
+
+    subgraph DQ["AI Agent 1 — Data Quality &amp; Schema"]
+        P["Bronze profiler"] --> DQA["Data Quality Agent<br/>(Pydantic-validated<br/>recommendations only,<br/>never executes)"]
+        DQA --> APP{"Approval policy<br/>(auto-allowlist / manual)"}
+    end
+
+    subgraph SILVER["Silver — cleansed, typed, flagged (Delta)"]
+        S[("tickets_silver<br/>typed timestamps · normalized fields<br/>quality_flags · rejection_reasons")]
+        Q[("tickets_quarantine<br/>unsafe-to-process rows, never deleted")]
+    end
+
+    subgraph SEM["AI Agent 2 — Semantic Classification"]
+        SA["Semantic Agent<br/>issue_type / subtype / building / room<br/>confidence + cache (description_hash)"]
+    end
+
+    subgraph GOLD["Gold — business-ready models (Delta)"]
+        G1[("gold_ticket_sla_performance")]
+        G2[("gold_building_operations")]
+        G3[("gold_vendor_performance")]
+    end
+
+    AUD[("audit.pipeline_audit + audit.agent_audit<br/>run/batch ids · counts · tokens · cost")]
+
+    CSV -->|"PySpark CSV read<br/>(schema-on-read, PERMISSIVE)"| B
+    B --> P
+    APP -->|approved rules feed config| S
+    B --> S
+    S --> Q
+    S -->|"free-text descriptions"| SA
+    SA -->|"joined back by row_hash (cached)"| S
+    S --> G1 & G2 & G3
+    B -.->|stage metrics| AUD
+    S -.->|stage metrics| AUD
+    G1 & G2 & G3 -.->|stage metrics| AUD
+    DQA -.->|agent audit| AUD
+    SA -.->|agent audit| AUD

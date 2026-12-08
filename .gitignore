@@ -1,0 +1,31 @@
+# --- Secrets: never commit keys ---
+.env
+*.env
+!.env.example
+
+# --- Raw & processed data: never commit datasets or Delta outputs ---
+# The raw CSV is fetched with scripts/fetch_raw_data.py (or generated with
+# scripts/generate_synthetic_data.py) — see data/README.md.
+data/*.csv
+data/processed/
+artifacts/
+logs/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# --- OS / IDE / Databricks ---
+.DS_Store
+.idea/
+.vscode/
+.ipynb_checkpoints/
+
+# Artifact of the Databricks workspace file API (forces an extension on
+# bare filenames); not part of the repository.
+Makefile.py
