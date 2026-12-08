@@ -53,17 +53,32 @@ flowchart LR
 
 **Prerequisites**: Docker (or Python 3.11+ venv); on Databricks: workspace repo access to the `hyrloop_prod` catalog. The raw dataset is **not committed** (see `data/README.md`): fetch it from the UC volume, or generate a synthetic equivalent.
 
+Setup (once) — verified against `docker-compose.yml`:
+
 ```bash
-cp .env.example .env                      # OPENAI_API_KEY optional — without it both agents run labelled deterministic fallback
+cp .env.example .env        # OPENAI_API_KEY optional — without it both agents run labelled deterministic fallback
 python scripts/generate_synthetic_data.py --rows 10000 --out data/raw_tickets.csv
-                                          # or, on Databricks: python scripts/fetch_raw_data.py \
-                                          #   --source "/Volumes/hyrloop_prod/hyrloop_raw/hyperloop_raw/Raw Ticket_DE.csv"
+                            # or fetch the real CSV from the UC volume — see data/README.md
 docker compose build
-docker compose run --rm pipeline          # full pipeline (Bronze → agents → Silver → Gold)
-docker compose run --rm tests             # pytest suite
 ```
 
-**Expected output**: stage-by-stage logs with input/output/rejected counts, Delta tables under `data/processed/`, agent artifacts under `artifacts/`, per-run audit rows, and `59 passed` from the test service. Local mode writes filesystem Delta (`config/envs/local.yaml`); on Databricks the same code targets Unity Catalog via `dev.yaml`, the notebooks in `databricks_notebooks/` run all stages, and the 5-task serverless job "AI-Assisted Medallion Pipeline" orchestrates it (verified).
+1. **Primary command — run the complete project:**
+
+   ```bash
+   docker compose run --rm pipeline
+   ```
+
+   One container run executes the full pipeline (Bronze → profiling → DQ agent → Silver → semantic agent → Gold) and exits.
+
+2. **Separate test command:**
+
+   ```bash
+   docker compose run --rm tests
+   ```
+
+3. **Expected result:** the primary command logs stage-by-stage input/output/rejected counts and writes Delta tables to `data/processed/`, agent artifacts to `artifacts/` and per-run audit rows — all volume-mounted, surviving container teardown. The test command runs the pytest suite (`59 passed` on the last executed run). The compose file defines no `up` workflow: its two services are independent one-shot commands, so `run --rm` (as documented in the file's header) is the correct form.
+
+Local mode writes filesystem Delta (`config/envs/local.yaml`); on Databricks the same code targets Unity Catalog via `dev.yaml`, the notebooks in `databricks_notebooks/` run all stages, and the 5-task serverless job "AI-Assisted Medallion Pipeline" orchestrates it (verified).
 
 **Honesty note**: the Docker commands above are verified against `docker-compose.yml` / `Dockerfile.py` (service names, env, volumes) but were **not executed for this submission** — no Docker daemon was available in the validating environment (`VALIDATION_REPORT.md` §9). All pipeline, test and reconciliation evidence in §6 comes from executed Databricks serverless runs. Live LLM mode is likewise unexecuted with a real key; the 401-failure, cache and fallback paths were executed with a bogus key.
 
